@@ -101,8 +101,11 @@ def test_clean_emails_flag_and_drop() -> None:
 @pytest.mark.parametrize(
     ("raw", "mode", "expected"),
     [
-        ("ACME LLC usa", "title", "ACME LLC USA"),
+        ("ACME LLC usa", "title", "Acme LLC USA"),
         ("NEW YORK", "title", "New York"),
+        ("jane DOE", "title", "Jane Doe"),
+        ("Contact IBM today", "title", "Contact IBM Today"),
+        ("Acme Corp USA", "title", "Acme Corp USA"),
         ("visit McDonald today", "title", "Visit McDonald Today"),
         ("hello WORLD", "sentence", "Hello world"),
         ("Madrid", "upper", "MADRID"),
@@ -110,6 +113,34 @@ def test_clean_emails_flag_and_drop() -> None:
 )
 def test_change_case(raw: str, mode: str, expected: str) -> None:
     assert t.change_case(raw, mode) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("jane DOE", "Jane Doe"),
+        ("dr. JANE o'neil", "Dr. Jane O'Neil"),
+        ("MARIA DE LA CRUZ", "Maria de la Cruz"),
+        ("ludwig VAN beethoven", "Ludwig van Beethoven"),
+        ("DOE, JANE", "Doe, Jane"),
+        ("john SMITH iii", "John Smith III"),
+        ("anne-marie o'brien", "Anne-Marie O'Brien"),
+        ("DeShawn McDonald", "DeShawn McDonald"),  # already cased by hand
+        ("Del Smith", "Del Smith"),  # particle as first name
+        ("", ""),
+    ],
+)
+def test_format_name(raw: str, expected: str) -> None:
+    assert t.format_name(raw) == expected
+
+
+def test_fix_names_reports_changes() -> None:
+    df = pd.DataFrame({"Name": ["jane DOE", "Jane Doe", ""]})
+
+    out, summary = t.fix_names(df, "name")
+
+    assert out["Name"].tolist() == ["Jane Doe", "Jane Doe", ""]
+    assert summary == "Fixed name capitalization in 'Name': 1 cells changed."
 
 
 def test_merge_frames_matches_columns_ignoring_case() -> None:
