@@ -1,3 +1,8 @@
+# --- Client data: NEVER commit -------------------------------------------
+# Every order folder is ignored except the empty template.
+orders/*
+!orders/_template_order/
+
 # Python
 __pycache__/
 *.py[cod]
@@ -8,18 +13,17 @@ env/
 .pytest_cache/
 .ipynb_checkpoints/
 
-# Secrets / config local
+# Secrets / local config
 .env
 .env.*
 !.env.example
 .claude/settings.local.json
 
-# Datos de clientes (no subir)
-data/raw/
-data/output/
+# Office lock/temp files
+~$*
 *.xlsx~
 
-# Editores / SO
+# Editors / OS
 .vscode/
 .idea/
 .DS_Store
