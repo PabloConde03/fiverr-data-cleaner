@@ -1,16 +1,58 @@
-# fiverr-data-cleaner
+<div align="center">
+
+# 🧹 fiverr-data-cleaner
 
 **A safe, reproducible command-line tool for cleaning messy Excel and CSV files with pandas, without losing a single leading zero.**
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![CI](https://github.com/PabloConde03/fiverr-data-cleaner/actions/workflows/ci.yml/badge.svg)](https://github.com/PabloConde03/fiverr-data-cleaner/actions/workflows/ci.yml)
+[![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![pandas](https://img.shields.io/badge/pandas-2.x-150458?logo=pandas&logoColor=white)](https://pandas.pydata.org/)
-[![openpyxl](https://img.shields.io/badge/openpyxl-3.1-1D6F42)](https://openpyxl.readthedocs.io/)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+[Quick start](#quick-start) · [Recipes](#recipes) · [All options](#run-options) · [Privacy](#privacy) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+
+</div>
 
 Drop raw spreadsheets into a folder, run one command, and get back a formatted `.xlsx`, an Excel-friendly `.csv`, and a Markdown report of every change. The original files are **never modified**.
 
----
+## See it in action
+
+Two contact exports from different systems: one UTF-8 with commas, one **cp1252 with semicolons**, and both full of inconsistent names, phones, dates and amounts ([`examples/`](examples/)):
+
+```text
+Customer ID,Full Name,Email,Phone,Signup Date,Lifetime Value
+00101,jane DOE,Jane.Doe@Example.com ,(415) 555-0101,03/04/2024,"$1,250.00"
+00102,"Smith, John",john.smith@example.org,415.555.0102,2024-02-29,$89.90
+00103,Dr. Maria de la Cruz,mailto:maria.cruz@example.net,+1 415 555 0103 ext 12,"March 7, 2024",(15.00)
+
+Customer ID;full name;EMAIL;Phone;Signup Date;Lifetime Value
+00105;Peter O'NEIL;peter.oneil@example.com;001 415 555 0105;12/31/2023;€ 1.234,50
+```
+
+```console
+$ python main.py run --order demo --merge --clean-emails Email --dedup-col Email \
+    --split-name "Full Name" --fix-phones Phone --phone-country 1 \
+    --fix-dates "Signup Date" --fix-currency "Lifetime Value" --summary
+  Loaded contacts_export_a.csv: 5 rows x 6 cols (encoding=utf-8, separator=',')
+  Loaded contacts_export_b.csv: 4 rows x 6 cols (encoding=cp1252, separator=';')
+
+  master_cleaned: 9 -> 6 rows (2 duplicates, 1 empty rows removed)
+```
+
+The result is `master_cleaned.xlsx` plus `.csv`, with a *Summary* sheet and a `delivery_report.md` that logs every change:
+
+| Customer ID | First Name | Last Name | Email | Email Status | Phone | Signup Date | Lifetime Value | Currency |
+|---|---|---|---|---|---|---|---|---|
+| `00101` | Jane | Doe | `jane.doe@example.com` | valid | `+14155550101` | `2024-03-04` | `1250.00` | `$` |
+| `00102` | John | Smith | `john.smith@example.org` | valid | `+14155550102` | `2024-02-29` | `89.90` | `$` |
+| `00103` | Maria | de la Cruz | `maria.cruz@example.net` | valid | `+14155550103 ext. 12` | `2024-03-07` | `-15.00` | |
+| `00104` | Ana | Lopez | `ana.lopez@example` | **invalid** | `+14155550104` | `2023-03-15` | `300.00` | `USD` |
+| `00105` | Peter | O'Neil | `peter.oneil@example.com` | valid | `+14155550105` | `2023-12-31` | `1234.50` | `EUR` |
+| `00106` | José | Peña | `jose.pena@example.com` | valid | `+14155550106` | `2024-01-15` | `99.00` | `EUR` |
+
+The leading zeros survive, accents decode correctly, and the duplicate `jane.doe@example.com` from the second file is removed even though it was written in different case.
 
 ## Why
 
@@ -179,12 +221,17 @@ core/cleaner.py         headers, whitespace, empty rows/columns, duplicates
 core/transformer.py     merge, names, addresses, case, phones, dates, currency, emails
 core/exporter.py        formatted .xlsx (+ Summary sheet), .csv, delivery_report.md
 orders/_template_order/ skeleton copied by `new`; real job folders are git-ignored
+examples/               synthetic messy CSV files to try the tool on
+tests/                  pytest suite (unit tests + end-to-end new → run → purge)
+.github/                CI workflow, Dependabot, issue and PR templates
 requirements.txt        pandas, openpyxl, xlrd (only for legacy .xls)
+requirements-dev.txt    + pytest and ruff
+pyproject.toml          project metadata, pytest and ruff settings
 ```
 
 ## Roadmap
 
-- [ ] Automated test suite (pytest) and GitHub Actions CI
+- [x] Test suite (pytest) and GitHub Actions CI on Linux and Windows, Python 3.10–3.13
 - [ ] Installable package with a `data-cleaner` console command (`pip install .`)
 - [ ] Configurable limits and defaults through a config file instead of editing `main.py`
 - [ ] Choose which Excel sheet to process (today only the first sheet is used)
@@ -194,7 +241,13 @@ Ideas and votes are welcome in [Issues](https://github.com/PabloConde03/fiverr-d
 
 ## Contributing
 
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. **Never attach real personal data** to issues or pull requests, only synthetic samples.
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) first. **Never attach real personal data** to issues or pull requests, only synthetic samples. To report a security issue, see [SECURITY.md](SECURITY.md).
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest      # unit + end-to-end tests
+ruff check .          # lint
+```
 
 ## License
 
