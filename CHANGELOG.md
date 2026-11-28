@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-11-28
+
+### Added
+
+- `new`, `list`, `run` and `purge` commands, with one self-contained folder per job under `orders/`.
+- Lossless loading of `.csv`, `.tsv`, `.xlsx` and `.xls`, with automatic encoding and delimiter detection.
+- Base cleaning: headers, invisible and control characters, whitespace, empty rows and columns, and exact duplicates.
+- `run` flags: `--merge`, `--dedup-col`, `--fix-case` / `--case`, `--split-name`, `--split-address`, `--fix-phones` / `--phone-country`, `--fix-currency` / `--decimal`, `--fix-dates` / `--date-order`, `--clean-emails` / `--invalid-emails`, `--summary` and `--package`.
+- Formatted `.xlsx` output (optional *Summary* sheet with live formulas), `utf-8-sig` `.csv`, and `delivery_report.md`.
+- `purge` command that overwrites data files before deleting them.
+
+[1.0.0]: https://github.com/PabloConde03/fiverr-data-cleaner/releases/tag/v1.0.0

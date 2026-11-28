@@ -1,112 +1,207 @@
 # fiverr-data-cleaner
 
-CLI para gestionar pedidos de limpieza de Excel/CSV de Fiverr: una carpeta aislada por pedido, limpieza reproducible, exportación profesional (.xlsx + .csv) y un reporte de entrega con el mensaje para el cliente ya redactado.
+**A safe, reproducible command-line tool for cleaning messy Excel and CSV files with pandas, without losing a single leading zero.**
 
-Los archivos originales del cliente (`01_raw/`) **nunca se modifican**.
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![pandas](https://img.shields.io/badge/pandas-2.x-150458?logo=pandas&logoColor=white)](https://pandas.pydata.org/)
+[![openpyxl](https://img.shields.io/badge/openpyxl-3.1-1D6F42)](https://openpyxl.readthedocs.io/)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-## Instalación
+Drop raw spreadsheets into a folder, run one command, and get back a formatted `.xlsx`, an Excel-friendly `.csv`, and a Markdown report of every change. The original files are **never modified**.
 
-Requiere Python 3.10+.
+---
 
-```powershell
+## Why
+
+Opening a CSV in Excel, or loading it with pandas defaults, quietly damages data:
+
+- `00123` becomes `123`, and ZIP codes and product codes lose their leading zeros.
+- Phone numbers and 16+ digit IDs turn into floats or `1.23457E+15`.
+- `NA`, `null` or `N/A` become empty cells.
+- Files saved as `cp1252` or `latin-1` show `Ã±` instead of `ñ`, and the `€` sign breaks.
+
+`fiverr-data-cleaner` reads **every cell as text**, detects the encoding and delimiter on its own, and only writes a value to Excel as a number when it can round-trip exactly. Every run is repeatable, and every change is logged.
+
+## Features
+
+- **Lossless loading** of `.csv`, `.tsv`, `.xlsx` and `.xls`, with automatic encoding detection (`utf-8`, `utf-8-sig`, `cp1252`, `latin-1`) and delimiter detection (`,` `;` tab `|`).
+- **Base cleaning on every run:** headers trimmed and made unique; invisible characters, control characters and repeated spaces removed; empty rows, empty columns and exact duplicates dropped.
+- **Optional transformations**, enabled one flag at a time:
+  - merge several exports into one master table, matching columns by name
+  - deduplicate by a key column (email, ID…)
+  - fix capitalization while keeping acronyms (`LLC`, `USA`) and names like `McDonald` and `iPhone`
+  - split full names into first and last name
+  - split addresses into Street / City / State / Postal Code / Country
+  - normalize phone numbers to E.164 (`+14155550123`), keeping extensions
+  - convert money strings (`€ 1.234,50`, `$1,000`, `(15.00)`) to numbers and put the currency in its own column
+  - standardize dates to `YYYY-MM-DD`
+  - lower-case and validate emails, then flag or drop the invalid ones
+- **Professional Excel output:** styled header, autofilter, frozen first row, auto-fit widths, an optional *Summary* sheet with live formulas, and protection against formula injection.
+- **Per-job workspaces:** each job gets its own folder, so raw input, output and report stay together.
+- **Privacy tools:** job data is git-ignored by default, and the `purge` command overwrites the files before deleting them.
+
+## Quick start
+
+Requires **Python 3.10+**.
+
+```bash
+git clone https://github.com/PabloConde03/fiverr-data-cleaner.git
+cd fiverr-data-cleaner
 python -m venv .venv
-.venv\Scripts\Activate.ps1
+# Windows: .venv\Scripts\Activate.ps1    macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## Flujo de trabajo
+The tool works on **orders**, which are self-contained job folders under `orders/`.
 
-```powershell
-# 1. Crear el pedido -> orders/2026-11-28_acme-corp/{01_raw,02_cleaned}
-python main.py new --client "Acme Corp"
+```bash
+# 1. Create a job folder -> orders/2026-11-28_acme-newsletter/{01_raw,02_cleaned}
+python main.py new --client "Acme Newsletter"
 
-# 2. Copiar los archivos del cliente en orders/2026-11-28_acme-corp/01_raw/
+# 2. Copy your raw files into orders/2026-11-28_acme-newsletter/01_raw/
 
-# 3. Procesar (basta un nombre parcial si es único)
-python main.py run --order acme-corp --package basic
+# 3. Clean them (any unique part of the folder name works)
+python main.py run --order acme-newsletter --clean-emails Email --dedup-col Email
 
-# 4. Entregar los archivos de 02_cleaned/ y pegar el mensaje de delivery_report.md
+# 4. Pick up the results from 02_cleaned/ and read delivery_report.md
 
-# 5. Cuando Fiverr cierre el pedido, borrar los datos del cliente
-python main.py purge --order acme-corp
+# 5. When you are done, securely delete the data files
+python main.py purge --order acme-newsletter
 ```
 
-`python main.py list` muestra todos los pedidos y su estado.
+`python main.py list` shows every job, how many raw files it has, and whether it has been cleaned.
 
-## Paquetes de Fiverr
+## Recipes
 
-Coinciden con los paquetes del gig. Con `--package` el comando avisa si el pedido supera los límites de archivos o filas del paquete comprado, para que puedas pedir un upgrade o enviar una oferta personalizada.
+All column names below are examples. Column matching ignores case and surrounding spaces, and if a column doesn't exist in any file the command stops and lists the columns it found.
 
-| Paquete | Precio | Límite | Incluye |
-|---|---:|---|---|
-| BASIC CLEANUP | 15 USD | 1 archivo, 1.000 filas | duplicados, espacios, mayúsculas, formato básico |
-| STANDARD MERGE & FORMAT | 20 USD | 3 archivos, 10.000 filas | + unir archivos, dividir columnas, fechas y teléfonos |
-| PREMIUM FULL DATABASE | 35 USD | 50.000 filas | + monedas, hoja de resumen con fórmulas, emails y deduplicación por clave |
+### Deduplicate an email list
 
-### Básico
-
-```powershell
-python main.py run --order acme --package basic --fix-case "Company" "City"
+```bash
+python main.py run --order mailing-list --clean-emails Email --invalid-emails drop --dedup-col Email
 ```
 
-### Estándar
+This lower-cases and trims the emails, strips `mailto:`, drops rows with invalid addresses and keeps the first row for each email. Use `--invalid-emails flag` (the default) to keep every row and get an `Email Status` column (`valid` / `invalid` / `empty`) instead.
 
-```powershell
-python main.py run --order acme --package standard --merge --split-name "Full Name" --split-address "Address" --fix-dates "Order Date" --fix-phones Phone --phone-country 1 --fix-case City
+### Merge several exports into one table
+
+```bash
+python main.py run --order crm-exports --merge --dedup-col "Customer ID"
 ```
 
-### Premium
+This stacks every file in `01_raw/` into `master_cleaned.xlsx`. Columns are matched by name, case-insensitively. When a file is missing a column, its rows are left empty there and the report says so.
 
-```powershell
-python main.py run --order acme --package premium --merge --split-name "Full Name" --split-address "Address" --fix-dates "Order Date" --fix-phones Phone --phone-country 1 --fix-currency Price Total --clean-emails Email --dedup-col Email --summary
+### Normalize phones, addresses and amounts
+
+```bash
+python main.py run --order store-orders \
+  --fix-phones Phone --phone-country 1 \
+  --split-address "Shipping Address" \
+  --fix-currency Price Total \
+  --fix-dates "Order Date" --date-order mdy \
+  --split-name "Full Name" --fix-case City
 ```
 
-Las **fórmulas personalizadas** que pida el cliente en Premium (más allá de la hoja *Summary*) se añaden a mano en Excel sobre el `.xlsx` generado.
-
-## Opciones de `run`
-
-| Flag | Qué hace |
+| Before | After |
 |---|---|
-| `--package basic\|standard\|premium` | Avisa si el pedido supera los límites del paquete. No modifica los datos. |
-| `--merge` | Une todos los archivos de `01_raw/` en `master_cleaned`. Las columnas se emparejan por nombre (sin distinguir mayúsculas); si faltan columnas en algún archivo se dejan vacías y se avisa en el reporte. |
-| `--dedup-col COL` | Elimina duplicados por una columna (email, ID…) conservando el primer registro. Ignora mayúsculas y espacios; las filas con la clave vacía no se eliminan. |
-| `--fix-case COL [COL…]` | Corrige las mayúsculas incoherentes. En texto mixto respeta siglas (`LLC`, `USA`) y mayúsculas intencionadas (`McDonald`, `iPhone`). |
-| `--case title\|upper\|lower\|sentence` | Estilo para `--fix-case`; por defecto `title`. |
-| `--split-name COL` | Añade `First Name` y `Last Name` junto a la columna original. Soporta `Apellido, Nombre`, quita tratamientos (`Mr.`, `Dr.`, `Sra.`) y respeta `O'Neil`, `McDonald` o `de la Cruz`. |
-| `--split-address COL` | Añade `Street`, `City`, `State`, `Postal Code` y `Country` a partir de direcciones separadas por comas. Reconoce códigos postales de EE. UU., Reino Unido, Canadá, España, Portugal, Países Bajos y otros, además de pisos y apartamentos (`Apt 4B`, `3º B`). Las direcciones sin comas se copian a `Street` para revisarlas a mano. |
-| `--fix-phones COL [COL…]` | Pasa los teléfonos a formato internacional E.164 (`+34600111222`) y conserva las extensiones (`ext. 12`). Si el número no trae prefijo de país, lo deja solo en dígitos. |
-| `--phone-country CODE` | Prefijo para los números sin él (`1` EE. UU./Canadá, `34` España, `44` Reino Unido…). Quita el `0` nacional, salvo en Italia. |
-| `--fix-currency COL [COL…]` | Convierte `€ 1.234,50`, `$1,000`, `(15.00)` o `USD 3` en números (`1234.50`, `-15.00`…) y mueve la moneda a `<COL> Currency`. En Excel se guardan como números con formato `#,##0.00`. |
-| `--decimal auto\|dot\|comma` | Separador decimal para `--fix-currency`. En `auto`, `1,234` y `1.234` se leen como miles. |
-| `--summary` | Añade al `.xlsx` una hoja *Summary* con fórmulas: celdas rellenas y vacías por columna, y suma, media, mínimo y máximo de las columnas numéricas. |
-| `--fix-dates COL [COL…]` | Convierte fechas mixtas a `YYYY-MM-DD` (`03/04/24`, `2024.3.4`, `March 4, 2024`, `4 de marzo de 2024`, números de serie de Excel…). Los valores que no son fechas se mantienen tal cual y se listan en el reporte. |
-| `--date-order mdy\|dmy` | Cómo leer fechas ambiguas como `03/04/2024`. Por defecto `mdy` (EE. UU.). El reporte indica cuántas fechas fueron ambiguas. |
-| `--clean-emails COL [COL…]` | Pasa los emails a minúsculas, quita espacios y `mailto:`, y los valida. |
-| `--invalid-emails flag\|drop` | `flag` (por defecto) añade la columna `<COL> Status` con `valid`/`invalid`/`empty`; `drop` elimina las filas inválidas (las vacías se conservan). |
+| `(415) 555-0123 ext 4` | `+14155550123 ext. 4` |
+| `742 Evergreen Terrace, Apt 2, Springfield, IL 62704, USA` | Street `742 Evergreen Terrace, Apt 2` · City `Springfield` · State `IL` · Postal Code `62704` · Country `USA` |
+| `€ 1.234,50` | `1234.50` (+ `Price Currency` = `EUR`) |
+| `March 4, 2024` / `03/04/24` | `2024-03-04` |
+| `dr. JANE o'neil` | First Name `Jane` · Last Name `O'Neil` |
 
-Los nombres de columna no distinguen mayúsculas. Si una columna no existe en ningún archivo, el comando se detiene y muestra las columnas disponibles.
+### Report-ready workbook with a Summary sheet
 
-## Qué se garantiza
+```bash
+python main.py run --order q3-sales --fix-currency Revenue --summary
+```
 
-- **Datos intactos:** todo se lee como texto (`dtype=str`, `keep_default_na=False`), así que `00123`, los teléfonos, los IDs largos y valores como `NA` no se alteran.
-- **Encoding y separador automáticos:** `utf-8`, `utf-8-sig`, `cp1252` y `latin-1`; separadores `,`, `;`, tabulador y `|`. Las tildes, eñes y `€` se conservan.
-- **Excel profesional:** cabecera en negrita, autofiltro, primera fila fija y ancho de columnas ajustado. Los números que se pueden convertir sin perder nada se guardan como números; los ceros a la izquierda y los IDs de más de 15 dígitos se quedan como texto. Las celdas que empiezan por `=` se guardan como texto, nunca como fórmulas.
-- **CSV en `utf-8-sig`**, para que Excel en Windows muestre bien los acentos.
-- **Excel con varias hojas:** solo se procesa la primera hoja y el reporte lo avisa.
+This adds a *Summary* sheet with live Excel formulas: filled and empty counts for every column, plus `SUM`, `AVERAGE`, `MIN` and `MAX` for numeric columns. Money columns use the `#,##0.00` format.
 
-## Privacidad
+## `run` options
 
-- `.gitignore` excluye `orders/*` salvo `orders/_template_order/`, así que los datos de clientes no se suben a GitHub.
-- `purge` sobrescribe con ceros y elimina los archivos de `01_raw/` y `02_cleaned/`, conservando el `delivery_report.md` como registro. Con `--all` borra la carpeta entera y con `-y` no pide confirmación.
-- En discos SSD y sistemas de archivos con journaling, sobrescribir no garantiza que los datos sean irrecuperables. Usa además el cifrado de disco (BitLocker o FileVault).
+| Flag | Description |
+|---|---|
+| `--order NAME` | **Required.** Job folder under `orders/`. Any unique part of the name works. |
+| `--merge` | Merge every raw file into a single `master_cleaned` output. Columns are matched by name, case-insensitively, and missing columns are left empty and reported. |
+| `--dedup-col COL` | Also remove duplicates by this column, keeping the first row. Case and spaces are ignored. Rows with an empty key are never removed. |
+| `--package {basic,standard,premium}` | Warn when a job exceeds the configured file/row limits. The data is never changed. Defaults: `basic` = 1 file / 1,000 rows, `standard` = 3 files / 10,000 rows, `premium` = any number of files / 50,000 rows. Edit `PACKAGE_LIMITS` in `main.py` to change them. |
+| `--fix-case COL [COL…]` | Fix inconsistent capitalization in these columns. |
+| `--case {title,upper,lower,sentence}` | Style for `--fix-case` (default `title`). Title case keeps known acronyms and deliberate mixed case. |
+| `--split-name COL` | Add `First Name` and `Last Name` next to the column. Handles `Last, First`, strips honorifics (`Mr.`, `Dr.`, `Sra.`), and keeps `O'Neil`, `McDonald` and `de la Cruz`. |
+| `--split-address COL` | Add `Street`, `City`, `State`, `Postal Code` and `Country` from comma-separated addresses. Recognizes US, UK, Canadian, Spanish, Portuguese and Dutch postal codes, plus 4-digit formats, and unit details such as `Apt 4B` or `3º B`. Addresses without commas are copied to `Street` for manual review. |
+| `--fix-phones COL [COL…]` | Convert phone numbers to E.164 (`+34600111222`), keeping extensions (`ext. 12`). Numbers without a country code stay as digits only unless you pass `--phone-country`. |
+| `--phone-country CODE` | Calling code for numbers that have none, e.g. `1` (US/Canada), `34` (Spain) or `44` (UK). The national trunk `0` is removed, except for Italy. |
+| `--fix-currency COL [COL…]` | Convert amounts such as `€ 1.234,50`, `$1,000`, `(15.00)` or `USD 3` into numbers with 2 decimals. Detected currencies go to `<COL> Currency`. Excel stores the values as numbers formatted `#,##0.00`. |
+| `--decimal {auto,dot,comma}` | Decimal separator for `--fix-currency` (default `auto`). In `auto` mode, `1,234` and `1.234` are read as thousands. |
+| `--summary` | Add a *Summary* sheet with live formulas to the `.xlsx`. |
+| `--fix-dates COL [COL…]` | Standardize dates to `YYYY-MM-DD`. Accepts `03/04/24`, `2024.3.4`, `March 4, 2024`, `4 de marzo de 2024`, Excel serial numbers and more. Values that aren't dates are kept unchanged and listed in the report. |
+| `--date-order {mdy,dmy}` | How to read ambiguous dates such as `03/04/2024` (default `mdy`, US style). The report counts how many dates were ambiguous. |
+| `--clean-emails COL [COL…]` | Lower-case and trim emails, strip `mailto:`, and validate them. |
+| `--invalid-emails {flag,drop}` | `flag` (default) adds a `<COL> Status` column. `drop` removes rows with an invalid email, and rows with an empty email are kept. |
 
-## Estructura
+Processing order: base cleaning → merge → emails → case → names → addresses → phones → dates → currency → exact duplicates → key duplicates. Duplicates are removed **after** normalization, so `Jane@Example.com ` and `jane@example.com` count as the same address.
+
+Other commands:
+
+| Command | Description |
+|---|---|
+| `new --client NAME` | Create `orders/<YYYY-MM-DD>_<slug>/` with `01_raw/`, `02_cleaned/` and a report placeholder. |
+| `list` | List jobs with their raw file count and status (`pending` / `cleaned`). |
+| `purge --order NAME [--all] [-y]` | Overwrite with zeros, then delete, every file in `01_raw/` and `02_cleaned/`. `--all` also removes the report and the folder. `-y` skips the confirmation prompt. |
+
+## Output
+
+Each run writes to `02_cleaned/` and replaces the outputs of any earlier run:
+
+- **`<file>_cleaned.xlsx`**: bold colored header, autofilter, frozen first row and auto-fit column widths. Plain numbers that round-trip exactly are stored as numbers. Leading zeros, IDs longer than 15 digits and `+` phone numbers stay as text. Cells starting with `=` are always stored as text, never as formulas. With `--merge` the file is named `master_cleaned.xlsx`.
+- **`<file>_cleaned.csv`**: UTF-8 with BOM (`utf-8-sig`), so Excel on Windows shows accents correctly. If the data exceeds Excel's sheet limits (1,048,576 rows), you only get the CSV, and the report says so.
+- **`delivery_report.md`**, in the job folder: the options used, before/after row counts, duplicates and empty rows removed, every transformation with its counts, warnings (for example, a workbook with several sheets, where only the first sheet is processed), and a ready-to-paste plain-English summary for whoever receives the files.
+
+## Privacy
+
+The tool is built for files that contain personal data:
+
+- **Nothing leaves your machine.** No network calls, no telemetry.
+- **Job data is never committed.** `.gitignore` excludes `orders/*`, except the empty `orders/_template_order/`.
+- **Raw files are read-only.** Nothing in `01_raw/` is ever written to.
+- **`purge`** overwrites each data file with zeros before deleting it. By default it keeps `delivery_report.md` as a record, which contains counts but no rows.
+
+> ⚠️ **SSD / journaling filesystems:** on SSDs (wear leveling) and on journaling or copy-on-write filesystems, overwriting a file can't guarantee the old blocks are gone. Use full-disk encryption (BitLocker, FileVault, LUKS) as well.
+
+## Project structure
 
 ```
-main.py              CLI (new, run, purge, list)
-core/loader.py       detección de encoding y separador, carga segura como texto
-core/cleaner.py      cabeceras, espacios, vacíos y duplicados
-core/transformer.py  merge, nombres, direcciones, mayúsculas, teléfonos, fechas, monedas y emails
-core/exporter.py     .xlsx formateado (con hoja Summary opcional), .csv y delivery_report.md
-orders/              un pedido por carpeta (ignorado por git)
+main.py                 CLI: new, list, run, purge
+core/loader.py          encoding/delimiter detection, lossless text-only loading
+core/cleaner.py         headers, whitespace, empty rows/columns, duplicates
+core/transformer.py     merge, names, addresses, case, phones, dates, currency, emails
+core/exporter.py        formatted .xlsx (+ Summary sheet), .csv, delivery_report.md
+orders/_template_order/ skeleton copied by `new`; real job folders are git-ignored
+requirements.txt        pandas, openpyxl, xlrd (only for legacy .xls)
 ```
+
+## Roadmap
+
+- [ ] Automated test suite (pytest) and GitHub Actions CI
+- [ ] Installable package with a `data-cleaner` console command (`pip install .`)
+- [ ] Configurable limits and defaults through a config file instead of editing `main.py`
+- [ ] Choose which Excel sheet to process (today only the first sheet is used)
+- [ ] `--dry-run` mode that prints the report without writing any output
+
+Ideas and votes are welcome in [Issues](https://github.com/PabloConde03/fiverr-data-cleaner/issues).
+
+## Contributing
+
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. **Never attach real personal data** to issues or pull requests, only synthetic samples.
+
+## License
+
+[MIT](LICENSE) © 2026 Pablo Conde
+
+## Support
+
+If this tool saved you a few hours of spreadsheet pain, starring the repo helps others find it ⭐
+
+**About:** I built this tool for my own data-cleaning work and use it every day on my Fiverr data-cleaning orders. If you'd rather have someone clean your data for you, you can find me there.
