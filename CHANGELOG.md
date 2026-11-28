@@ -3,6 +3,17 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Test suite (pytest): unit tests for loading, cleaning, transformations and export, plus end-to-end `new` → `run` → `purge` tests.
+- GitHub Actions CI: ruff, plus tests on Ubuntu and Windows with Python 3.10–3.13. Dependabot for pip and Actions.
+- `pyproject.toml` with project metadata and pytest/ruff settings, and `requirements-dev.txt`.
+- `examples/` with synthetic messy CSV files (UTF-8 and cp1252/semicolon).
+- `SECURITY.md`, `CODE_OF_CONDUCT.md`, a pull request template and `.editorconfig`.
+- README: centered header, CI badge, and a "See it in action" section with real before/after output.
+
 ## [1.0.0] - 2026-11-28
 
 ### Added
@@ -14,4 +25,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Formatted `.xlsx` output (optional *Summary* sheet with live formulas), `utf-8-sig` `.csv`, and `delivery_report.md`.
 - `purge` command that overwrites data files before deleting them.
 
+[Unreleased]: https://github.com/PabloConde03/fiverr-data-cleaner/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/PabloConde03/fiverr-data-cleaner/releases/tag/v1.0.0
