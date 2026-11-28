@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets / config local
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Datos de clientes (no subir)
+data/raw/
+data/output/
+*.xlsx~
+
+# Editores / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
