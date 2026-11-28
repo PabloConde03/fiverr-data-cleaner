@@ -53,6 +53,18 @@ def test_full_run_on_example_files(workspace: Path) -> None:
     assert "master_cleaned" in report and "Key duplicates" in report
 
 
+def test_fix_names_and_fix_case_in_one_run(workspace: Path) -> None:
+    order = _new_order(workspace, EXAMPLES / "contacts_export_a.csv")
+
+    code = main.main(["run", "--order", "demo", "--fix-names", "Full Name", "--fix-case", "Email", "--case", "lower"])
+
+    assert code == 0
+    ws = load_workbook(order / main.CLEANED / "contacts_export_a_cleaned.xlsx")["Cleaned Data"]
+    names = [row[1].value for row in ws.iter_rows(min_row=2)]
+    assert names[:4] == ["Jane Doe", "Smith, John", "Dr. Maria de la Cruz", "Ana Lopez"]
+    assert "--fix-names" in (order / main.REPORT).read_text(encoding="utf-8")
+
+
 def test_unknown_column_fails_with_available_list(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _new_order(workspace, EXAMPLES / "contacts_export_a.csv")
 

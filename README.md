@@ -73,6 +73,7 @@ Opening a CSV in Excel, or loading it with pandas defaults, quietly damages data
   - merge several exports into one master table, matching columns by name
   - deduplicate by a key column (email, ID…)
   - fix capitalization while keeping acronyms (`LLC`, `USA`) and names like `McDonald` and `iPhone`
+  - proper-case person names (`MARIA DE LA CRUZ` → `Maria de la Cruz`, `jane o'neil` → `Jane O'Neil`)
   - split full names into first and last name
   - split addresses into Street / City / State / Postal Code / Country
   - normalize phone numbers to E.164 (`+14155550123`), keeping extensions
@@ -142,7 +143,7 @@ python main.py run --order store-orders \
   --split-address "Shipping Address" \
   --fix-currency Price Total \
   --fix-dates "Order Date" --date-order mdy \
-  --split-name "Full Name" --fix-case City
+  --fix-names "Full Name" --split-name "Full Name" --fix-case City
 ```
 
 | Before | After |
@@ -151,7 +152,8 @@ python main.py run --order store-orders \
 | `742 Evergreen Terrace, Apt 2, Springfield, IL 62704, USA` | Street `742 Evergreen Terrace, Apt 2` · City `Springfield` · State `IL` · Postal Code `62704` · Country `USA` |
 | `€ 1.234,50` | `1234.50` (+ `Price Currency` = `EUR`) |
 | `March 4, 2024` / `03/04/24` | `2024-03-04` |
-| `dr. JANE o'neil` | First Name `Jane` · Last Name `O'Neil` |
+| `dr. JANE o'neil` | Full Name `Dr. Jane O'Neil` · First Name `Jane` · Last Name `O'Neil` |
+| `MARIA DE LA CRUZ` | `Maria de la Cruz` |
 
 ### Report-ready workbook with a Summary sheet
 
@@ -169,8 +171,9 @@ This adds a *Summary* sheet with live Excel formulas: filled and empty counts fo
 | `--merge` | Merge every raw file into a single `master_cleaned` output. Columns are matched by name, case-insensitively, and missing columns are left empty and reported. |
 | `--dedup-col COL` | Also remove duplicates by this column, keeping the first row. Case and spaces are ignored. Rows with an empty key are never removed. |
 | `--package {basic,standard,premium}` | Warn when a job exceeds the configured file/row limits. The data is never changed. Defaults: `basic` = 1 file / 1,000 rows, `standard` = 3 files / 10,000 rows, `premium` = any number of files / 50,000 rows. Edit `PACKAGE_LIMITS` in `main.py` to change them. |
-| `--fix-case COL [COL…]` | Fix inconsistent capitalization in these columns. |
-| `--case {title,upper,lower,sentence}` | Style for `--fix-case` (default `title`). Title case keeps known acronyms and deliberate mixed case. |
+| `--fix-case COL [COL…]` | Fix inconsistent capitalization in these columns (cities, companies, products…). For person names, use `--fix-names`. |
+| `--fix-names COL [COL…]` | Proper-name capitalization for person-name columns: `jane DOE` → `Jane Doe`, `MARIA DE LA CRUZ` → `Maria de la Cruz`, `ludwig VAN beethoven` → `Ludwig van Beethoven`, `john smith iii` → `John Smith III`. Keeps `O'Neil`, `McDonald`, hyphenated names and `Last, First` order. Names already cased by hand (`DeShawn`) are left alone. Can be combined with `--fix-case` on other columns in the same run. |
+| `--case {title,upper,lower,sentence}` | Style for `--fix-case` (default `title`). Title case always upper-cases known acronyms (`LLC`, `USA`). In cells that are already partly cased by hand it also keeps short all-caps words (`Contact IBM Today`) and mixed case (`iPhone`). Cells typed only in lower case and ALL CAPS (`jane DOE`) are fully title-cased (`Jane Doe`). |
 | `--split-name COL` | Add `First Name` and `Last Name` next to the column. Handles `Last, First`, strips honorifics (`Mr.`, `Dr.`, `Sra.`), and keeps `O'Neil`, `McDonald` and `de la Cruz`. |
 | `--split-address COL` | Add `Street`, `City`, `State`, `Postal Code` and `Country` from comma-separated addresses. Recognizes US, UK, Canadian, Spanish, Portuguese and Dutch postal codes, plus 4-digit formats, and unit details such as `Apt 4B` or `3º B`. Addresses without commas are copied to `Street` for manual review. |
 | `--fix-phones COL [COL…]` | Convert phone numbers to E.164 (`+34600111222`), keeping extensions (`ext. 12`). Numbers without a country code stay as digits only unless you pass `--phone-country`. |
@@ -183,7 +186,7 @@ This adds a *Summary* sheet with live Excel formulas: filled and empty counts fo
 | `--clean-emails COL [COL…]` | Lower-case and trim emails, strip `mailto:`, and validate them. |
 | `--invalid-emails {flag,drop}` | `flag` (default) adds a `<COL> Status` column. `drop` removes rows with an invalid email, and rows with an empty email are kept. |
 
-Processing order: base cleaning → merge → emails → case → names → addresses → phones → dates → currency → exact duplicates → key duplicates. Duplicates are removed **after** normalization, so `Jane@Example.com ` and `jane@example.com` count as the same address.
+Processing order: base cleaning → merge → emails → case → name case → name split → addresses → phones → dates → currency → exact duplicates → key duplicates. Duplicates are removed **after** normalization, so `Jane@Example.com ` and `jane@example.com` count as the same address.
 
 Other commands:
 
