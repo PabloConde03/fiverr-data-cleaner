@@ -13,6 +13,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `examples/` with synthetic messy CSV files (UTF-8 and cp1252/semicolon).
 - `SECURITY.md`, `CODE_OF_CONDUCT.md`, a pull request template and `.editorconfig`.
 - README: centered header, CI badge, and a "See it in action" section with real before/after output.
+- `--fix-names COL [COL…]`: proper-name capitalization for person names (`Maria de la Cruz`, `Ludwig van Beethoven`, `O'Neil`, `John Smith III`).
+
+### Fixed
+
+- `--fix-case` (title): cells typed only in lower case and ALL CAPS, such as `jane DOE`, are now fully title-cased (`Jane Doe`) instead of keeping `DOE` as an acronym. Short all-caps words are still kept when the rest of the cell is already cased by hand (`Contact IBM Today`).
 
 ## [1.0.0] - 2026-11-28
 

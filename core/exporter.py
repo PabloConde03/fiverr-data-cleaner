@@ -188,6 +188,7 @@ def _plural(n: int, word: str) -> str:
 FIVERR_PHRASES: dict[str, str] = {
     "merge": "merged your files into one master sheet",
     "case": "fixed inconsistent capitalization",
+    "name_case": "fixed the capitalization of names",
     "split_name": "split full names into first and last name",
     "split_address": "split addresses into street, city, state, postal code and country",
     "phones": "standardized phone numbers to international format",

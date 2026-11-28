@@ -345,19 +345,29 @@ _ALWAYS_UPPER = {"llc", "llp", "plc", "ltd.", "usa", "uk", "us", "eu", "uae", "n
                  "vp", "hr", "it", "ai", "b2b", "b2c", "sl", "s.l.", "sa", "s.a.", "sas", "bv", "nv", "ag", "ii", "iii", "iv"}
 
 
+def _is_deliberately_cased(word: str) -> bool:
+    """``Smith`` / ``McDonald`` / ``iPhone``: has letters, neither all-lower nor all-upper."""
+    return any(c.isalpha() for c in word) and not (word.islower() or word.isupper())
+
+
 def _title_text(value: str) -> str:
-    """Title-case a cell. Known acronyms (LLC, USA) are upper-cased; in
-    mixed-case text, short all-caps words and deliberate mixed case
-    (McDonald, iPhone) are kept."""
-    mixed = not (value.islower() or value.isupper())
+    """Title-case a cell. Known acronyms (LLC, USA) are always upper-cased.
+
+    When the cell already contains a deliberately cased word (``Acme Corp``,
+    ``McDonald``), the text is treated as edited by hand: short all-caps words
+    are kept as acronyms (``Visit IBM Today``) and mixed case is kept as is.
+    Cells made only of lower-case and ALL-CAPS words (``jane DOE``) are
+    inconsistent typing, so every word is title-cased (``Jane Doe``).
+    """
     words = value.split(" ")
+    curated = any(_is_deliberately_cased(w) for w in words)
     out = []
     for w in words:
         if w.lower().strip(",") in _ALWAYS_UPPER and len(words) > 1:
             out.append(w.upper())
-        elif mixed and w.isupper() and len(w) <= 5:
+        elif curated and w.isupper() and len(w) <= 5:
             out.append(w)
-        elif mixed and not (w.islower() or w.isupper()):
+        elif curated and _is_deliberately_cased(w):
             out.append(w)
         else:
             out.append(_smart_title(w.lower()))
@@ -385,6 +395,51 @@ def fix_case(df: pd.DataFrame, column: str, mode: str = "title") -> tuple[pd.Dat
     out[col] = df[col].map(lambda v: change_case(v, mode))
     changed = int((out[col] != df[col]).sum())
     return out, f"Fixed capitalization in '{col}' ({mode} case): {changed} cells changed."
+
+
+_ROMAN_SUFFIXES = {"ii", "iii", "iv", "v", "vi"}
+
+
+def format_name(value: str) -> str:
+    """Proper-name capitalization for a person-name cell.
+
+    ``"dr. JANE o'neil"`` -> ``"Dr. Jane O'Neil"``,
+    ``"MARIA DE LA CRUZ"`` -> ``"Maria de la Cruz"``,
+    ``"DOE, JANE"`` -> ``"Doe, Jane"``.
+
+    Particles (de, la, van, von...) are lower-cased inside a name but not at
+    the start of it or as its last word; words someone already cased by hand
+    (``McDonald``, ``DeShawn``) are kept; roman-numeral suffixes stay upper.
+    """
+    if not value:
+        return value
+    words = value.split(" ")
+    out = []
+    starts_part = True  # first word of the name, or first word after a comma
+    for i, w in enumerate(words):
+        core = w.strip(",")
+        lowered = core.lower()
+        is_last = i == len(words) - 1 or w.endswith(",")
+        if not core:
+            out.append(w)
+        elif lowered in _ROMAN_SUFFIXES and not starts_part:
+            out.append(w.upper())
+        elif (lowered in _PARTICLES and not starts_part and not is_last
+              and (core.islower() or core.isupper())):
+            out.append(w.lower())
+        else:
+            out.append(_smart_title(w))
+        starts_part = w.endswith(",")
+    return " ".join(out)
+
+
+def fix_names(df: pd.DataFrame, column: str) -> tuple[pd.DataFrame, str]:
+    """Apply :func:`format_name` to every cell of ``column``."""
+    col = resolve_column(df, column)
+    out = df.copy()
+    out[col] = df[col].map(format_name)
+    changed = int((out[col] != df[col]).sum())
+    return out, f"Fixed name capitalization in '{col}': {changed} cells changed."
 
 
 # --------------------------------------------------------------------------- #

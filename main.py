@@ -126,7 +126,8 @@ def _requested_columns(args: argparse.Namespace) -> list[tuple[str, str]]:
         cols.append(("--split-name", args.split_name))
     if args.split_address:
         cols.append(("--split-address", args.split_address))
-    for flag, values in (("--fix-case", args.fix_case), ("--fix-phones", args.fix_phones),
+    for flag, values in (("--fix-case", args.fix_case), ("--fix-names", args.fix_names),
+                         ("--fix-phones", args.fix_phones),
                          ("--fix-dates", args.fix_dates), ("--fix-currency", args.fix_currency),
                          ("--clean-emails", args.clean_emails)):
         cols += [(flag, c) for c in values or []]
@@ -161,6 +162,11 @@ def _apply_transforms(df: pd.DataFrame, args: argparse.Namespace, report: Datase
         if not skip("--fix-case", column):
             df, summary = transformer.fix_case(df, column, args.case)
             record("case", summary)
+
+    for column in args.fix_names or []:
+        if not skip("--fix-names", column):
+            df, summary = transformer.fix_names(df, column)
+            record("name_case", summary)
 
     if args.split_name and not skip("--split-name", args.split_name):
         df, summary = transformer.split_name(df, args.split_name)
@@ -439,6 +445,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--fix-case", metavar="COLUMN", nargs="+", help="fix inconsistent capitalization in these columns")
     p_run.add_argument("--case", choices=transformer.CASE_MODES, default="title",
                        help="capitalization for --fix-case (default: title)")
+    p_run.add_argument("--fix-names", metavar="COLUMN", nargs="+",
+                       help="proper-name capitalization for person names (O'Neil, McDonald, de la Cruz)")
     p_run.add_argument("--split-name", metavar="COLUMN", help="split a full-name column into First Name / Last Name")
     p_run.add_argument("--split-address", metavar="COLUMN",
                        help="split a full address into Street / City / State / Postal Code / Country")
