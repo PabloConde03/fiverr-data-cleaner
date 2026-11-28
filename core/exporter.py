@@ -46,6 +46,7 @@ class DatasetReport:
     invalid_emails_removed: int = 0
     headers_renamed: int = 0
     transformations: list[str] = field(default_factory=list)
+    applied: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     outputs: list[str] = field(default_factory=list)
 
@@ -58,8 +59,47 @@ def _excel_value(value: str) -> str | int | float:
     return ILLEGAL_CHARACTERS_RE.sub("", value)
 
 
-def write_xlsx(df: pd.DataFrame, path: Path, sheet_name: str = "Cleaned Data") -> None:
+MONEY_FORMAT = "#,##0.00"
+_MONEY_RE = re.compile(r"^-?\d+\.\d{2}$")
+
+
+def _write_summary_sheet(wb: Workbook, data_title: str, headers: list[str], n_rows: int,
+                         numeric: list[bool], money: list[bool]) -> None:
+    """Live Excel formulas over the data sheet: filled count, and for numeric
+    columns SUM / AVERAGE / MIN / MAX."""
+    ws = wb.create_sheet("Summary")
+    titles = ["Column", "Filled", "Empty", "Sum", "Average", "Min", "Max"]
+    for c_idx, title in enumerate(titles, start=1):
+        cell = ws.cell(row=1, column=c_idx, value=title)
+        cell.font, cell.fill = _HEADER_FONT, _HEADER_FILL
+    ref_sheet = "'" + data_title.replace("'", "''") + "'"
+    ws.cell(row=2, column=1, value="Total rows").font = Font(bold=True)
+    ws.cell(row=2, column=2, value=n_rows)
+    last = max(n_rows + 1, 2)
+    for i, header in enumerate(headers):
+        r = i + 3
+        letter = get_column_letter(i + 1)
+        rng = f"{ref_sheet}!{letter}2:{letter}{last}"
+        name_cell = ws.cell(row=r, column=1, value=ILLEGAL_CHARACTERS_RE.sub("", header))
+        name_cell.data_type = "s"
+        ws.cell(row=r, column=2, value=f"=COUNTA({rng})")
+        ws.cell(row=r, column=3, value=f"={n_rows}-B{r}")
+        if numeric[i]:
+            for c_idx, fn in enumerate(("SUM", "AVERAGE", "MIN", "MAX"), start=4):
+                cell = ws.cell(row=r, column=c_idx, value=f"=IFERROR({fn}({rng}),\"\")")
+                cell.number_format = MONEY_FORMAT if money[i] or fn == "AVERAGE" else "General"
+    ws.column_dimensions["A"].width = min(max([len(h) for h in headers] + [12]) + 2, _MAX_COL_WIDTH)
+    for letter in "BCDEFG":
+        ws.column_dimensions[letter].width = 14
+    ws.freeze_panes = "A2"
+
+
+def write_xlsx(df: pd.DataFrame, path: Path, sheet_name: str = "Cleaned Data",
+               money_columns: set[str] | None = None, summary: bool = False) -> None:
     """Bold coloured header, autofilter, frozen first row, auto-fit column widths.
+
+    ``money_columns`` are written as numbers with a ``#,##0.00`` format.
+    ``summary`` adds a "Summary" sheet with live formulas.
 
     Cells starting with ``=`` are forced to text so client data can never be
     executed as a formula (CSV/formula injection).
@@ -72,7 +112,10 @@ def write_xlsx(df: pd.DataFrame, path: Path, sheet_name: str = "Cleaned Data") -
     ws.title = sheet_name[:31]
 
     headers = [str(c) for c in df.columns]
+    money = [h in (money_columns or set()) for h in headers]
     widths = [len(h) for h in headers]
+    has_number = [False] * len(headers)
+    has_text = [False] * len(headers)
     for c_idx, header in enumerate(headers, start=1):
         cell = ws.cell(row=1, column=c_idx, value=ILLEGAL_CHARACTERS_RE.sub("", header))
         cell.font = _HEADER_FONT
@@ -84,12 +127,21 @@ def write_xlsx(df: pd.DataFrame, path: Path, sheet_name: str = "Cleaned Data") -
             text = "" if raw is None else str(raw)
             if not text:
                 continue
-            cell = ws.cell(row=r_idx, column=c_idx, value=_excel_value(text))
-            if isinstance(cell.value, str) and cell.value.startswith("="):
-                cell.data_type = "s"
+            i = c_idx - 1
+            if money[i] and _MONEY_RE.match(text):
+                cell = ws.cell(row=r_idx, column=c_idx, value=float(text))
+                cell.number_format = MONEY_FORMAT
+            else:
+                cell = ws.cell(row=r_idx, column=c_idx, value=_excel_value(text))
+                if isinstance(cell.value, str) and cell.value.startswith("="):
+                    cell.data_type = "s"
+            if isinstance(cell.value, str):
+                has_text[i] = True
+            else:
+                has_number[i] = True
             longest = max(len(line) for line in text.split("\n"))
-            if longest > widths[c_idx - 1]:
-                widths[c_idx - 1] = longest
+            if longest > widths[i]:
+                widths[i] = longest
 
     for c_idx, width in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(c_idx)].width = max(_MIN_COL_WIDTH, min(width + 2, _MAX_COL_WIDTH))
@@ -98,6 +150,11 @@ def write_xlsx(df: pd.DataFrame, path: Path, sheet_name: str = "Cleaned Data") -
         last = f"{get_column_letter(len(headers))}{max(len(df) + 1, 1)}"
         ws.auto_filter.ref = f"A1:{last}"
         ws.freeze_panes = "A2"
+        if summary:
+            # Money columns get totals even if a few cells stayed as text
+            # ("n/a"): Excel's SUM/AVERAGE simply ignore text cells.
+            numeric = [n and (m or not t) for n, t, m in zip(has_number, has_text, money)]
+            _write_summary_sheet(wb, ws.title, headers, len(df), numeric, money)
     wb.save(path)
 
 
@@ -106,14 +163,15 @@ def write_csv(df: pd.DataFrame, path: Path) -> None:
     df.to_csv(path, index=False, encoding="utf-8-sig", lineterminator="\r\n")
 
 
-def export_dataset(df: pd.DataFrame, out_dir: Path, stem: str) -> list[Path]:
+def export_dataset(df: pd.DataFrame, out_dir: Path, stem: str,
+                   money_columns: set[str] | None = None, summary: bool = False) -> list[Path]:
     """Write ``<stem>.xlsx`` and ``<stem>.csv``. The CSV is always written; the
     XLSX is skipped (with ValueError) only if the data exceeds Excel's limits."""
     out_dir.mkdir(parents=True, exist_ok=True)
     csv_path = out_dir / f"{stem}.csv"
     xlsx_path = out_dir / f"{stem}.xlsx"
     write_csv(df, csv_path)
-    write_xlsx(df, xlsx_path)
+    write_xlsx(df, xlsx_path, money_columns=money_columns, summary=summary)
     return [xlsx_path, csv_path]
 
 
@@ -126,27 +184,43 @@ def _plural(n: int, word: str) -> str:
     return f"{n:,} {word}{'' if n == 1 else 's'}"
 
 
+# Keys added to DatasetReport.applied by main.py, in the order they are mentioned.
+FIVERR_PHRASES: dict[str, str] = {
+    "merge": "merged your files into one master sheet",
+    "case": "fixed inconsistent capitalization",
+    "split_name": "split full names into first and last name",
+    "split_address": "split addresses into street, city, state, postal code and country",
+    "phones": "standardized phone numbers to international format",
+    "dates": "standardized dates to YYYY-MM-DD",
+    "currency": "converted amounts to clean numeric values",
+    "emails": "validated and normalized emails",
+    "summary": "added a Summary sheet with totals and averages",
+}
+
+
 def build_fiverr_message(reports: list[DatasetReport]) -> str:
     files = len(reports)
     rows_in = sum(r.initial_rows for r in reports)
     rows_out = sum(r.final_rows for r in reports)
     dups = sum(r.exact_duplicates_removed + r.key_duplicates_removed for r in reports)
     empty = sum(r.empty_rows_removed for r in reports)
-    extras = sorted({t.split(" ", 1)[0] for r in reports for t in r.transformations})
+    applied = {key for r in reports for key in r.applied}
 
-    done = [f"removed {_plural(dups, 'duplicate row')}", f"removed {_plural(empty, 'empty row')}"]
-    done.append("cleaned headers and extra spaces")
-    verbs = {"Split": "split full names", "Standardized": "standardized dates to YYYY-MM-DD",
-             "Cleaned": "validated and normalized emails", "Merged": "merged your files into one master sheet"}
-    done.extend(verbs[e] for e in extras if e in verbs)
+    done: list[str] = []
+    if dups:
+        done.append(f"Removed {_plural(dups, 'duplicate row')}")
+    if empty:
+        done.append(f"Removed {_plural(empty, 'empty row')}")
+    done.append("Cleaned headers and extra spaces")
+    done.extend(phrase[0].upper() + phrase[1:] for key, phrase in FIVERR_PHRASES.items() if key in applied)
 
     return (
         "Hi! Your cleaned data is ready.\n\n"
         f"I processed {_plural(rows_in, 'row')} and delivered {_plural(rows_out, 'clean row')} "
-        f"in {_plural(files, 'file')} (Excel .xlsx + CSV). "
-        f"I {', '.join(done[:-1])} and {done[-1]}. "
-        "Your original files were not modified.\n\n"
-        "Please review it and let me know if you'd like any adjustments. "
+        f"in {_plural(files, 'file')} (Excel .xlsx + CSV). What I did:\n"
+        + "\n".join(f"- {item}" for item in done)
+        + "\n\nYour original files were not modified. "
+        "Please review the files and let me know if you'd like any adjustments. "
         "Thanks for your order!"
     )
 

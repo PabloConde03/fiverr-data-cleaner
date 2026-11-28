@@ -77,9 +77,13 @@ def _smart_title(word: str) -> str:
         return word
     parts = _WORD_PARTS_RE.split(word.lower())
     out = []
-    for part in parts:
+    for idx, part in enumerate(parts):
         if part in "-'’" or not part:
             out.append(part)
+        elif idx >= 2 and parts[idx - 1] in "'’" and len(parts[idx - 2]) > 2:
+            out.append(part)  # possessive / contraction: McDonald's, Rock'n
+        elif idx >= 2 and parts[idx - 1] in "'’" and len(part) == 1:
+            out.append(part)  # Jane's -> no capital S
         elif part.startswith("mc") and len(part) > 2:
             out.append("Mc" + part[2:].capitalize())
         else:
@@ -327,3 +331,360 @@ def clean_emails(df: pd.DataFrame, column: str, mode: str = "flag") -> tuple[pd.
     if empty:
         summary += f", {empty} empty"
     return out, summary + ".", dropped
+
+
+# --------------------------------------------------------------------------- #
+# Capitalization
+# --------------------------------------------------------------------------- #
+
+CASE_MODES: tuple[str, ...] = ("title", "upper", "lower", "sentence")
+
+
+# Always upper-case in title mode (legal suffixes, common acronyms).
+_ALWAYS_UPPER = {"llc", "llp", "plc", "ltd.", "usa", "uk", "us", "eu", "uae", "nyc", "ceo", "cto", "cfo",
+                 "vp", "hr", "it", "ai", "b2b", "b2c", "sl", "s.l.", "sa", "s.a.", "sas", "bv", "nv", "ag", "ii", "iii", "iv"}
+
+
+def _title_text(value: str) -> str:
+    """Title-case a cell. Known acronyms (LLC, USA) are upper-cased; in
+    mixed-case text, short all-caps words and deliberate mixed case
+    (McDonald, iPhone) are kept."""
+    mixed = not (value.islower() or value.isupper())
+    words = value.split(" ")
+    out = []
+    for w in words:
+        if w.lower().strip(",") in _ALWAYS_UPPER and len(words) > 1:
+            out.append(w.upper())
+        elif mixed and w.isupper() and len(w) <= 5:
+            out.append(w)
+        elif mixed and not (w.islower() or w.isupper()):
+            out.append(w)
+        else:
+            out.append(_smart_title(w.lower()))
+    return " ".join(out)
+
+
+def change_case(value: str, mode: str) -> str:
+    if not value:
+        return value
+    if mode == "upper":
+        return value.upper()
+    if mode == "lower":
+        return value.lower()
+    if mode == "sentence":
+        lowered = value.lower()
+        return lowered[:1].upper() + lowered[1:]
+    return _title_text(value)
+
+
+def fix_case(df: pd.DataFrame, column: str, mode: str = "title") -> tuple[pd.DataFrame, str]:
+    if mode not in CASE_MODES:
+        raise ValueError(f"mode must be one of {CASE_MODES}")
+    col = resolve_column(df, column)
+    out = df.copy()
+    out[col] = df[col].map(lambda v: change_case(v, mode))
+    changed = int((out[col] != df[col]).sum())
+    return out, f"Fixed capitalization in '{col}' ({mode} case): {changed} cells changed."
+
+
+# --------------------------------------------------------------------------- #
+# Phones
+# --------------------------------------------------------------------------- #
+
+_EXT_RE = re.compile(r"\s*(?:ext\.?|extension|x|#)\s*(\d{1,6})\s*$", re.IGNORECASE)
+_PHONE_CHARS_RE = re.compile(r"^[\d\s().+\-/]+$")
+# Countries where the national trunk "0" is kept in international format.
+_KEEP_TRUNK_ZERO = {"39", "378", "379"}
+
+
+@dataclass
+class PhoneStats:
+    converted: int = 0
+    unchanged: int = 0
+    no_country: int = 0
+    failed: list[str] = field(default_factory=list)
+
+
+def normalize_phone(value: str, country_code: str | None, stats: PhoneStats | None = None) -> str | None:
+    """Return the phone in E.164 (``+34600111222``), or digits only when no
+    country code is known. Extensions are kept as ``" ext. 123"``.
+    Returns ``None`` when the value does not look like a phone number."""
+    text = value.strip()
+    ext = ""
+    if m := _EXT_RE.search(text):
+        ext = f" ext. {m[1]}"
+        text = text[: m.start()]
+    if not text or not _PHONE_CHARS_RE.match(text):
+        return None
+
+    has_plus = text.lstrip().startswith("+")
+    digits = re.sub(r"\D", "", text)
+    if not has_plus and digits.startswith("00"):
+        has_plus, digits = True, digits[2:]
+
+    if has_plus:
+        result = digits
+    elif country_code:
+        if digits.startswith(country_code) and len(digits) >= 11:
+            result = digits  # already includes the country code
+        else:
+            national = digits
+            if national.startswith("0") and country_code not in _KEEP_TRUNK_ZERO:
+                national = national[1:]
+            result = country_code + national
+    else:
+        if not 6 <= len(digits) <= 15:
+            return None
+        if stats is not None:
+            stats.no_country += 1
+        return digits + ext
+
+    if not 8 <= len(result) <= 15:  # E.164 allows at most 15 digits
+        return None
+    return f"+{result}{ext}"
+
+
+def fix_phones(df: pd.DataFrame, column: str, country_code: str | None = None) -> tuple[pd.DataFrame, str]:
+    """Standardize phones to E.164. Values that are not phones are kept as-is."""
+    col = resolve_column(df, column)
+    cc = country_code.lstrip("+") if country_code else None
+    stats = PhoneStats()
+
+    def convert(value: str) -> str:
+        if not value:
+            return value
+        result = normalize_phone(value, cc, stats)
+        if result is None:
+            stats.failed.append(value)
+            return value
+        if result == value:
+            stats.unchanged += 1
+        else:
+            stats.converted += 1
+        return result
+
+    out = df.copy()
+    out[col] = df[col].map(convert)
+    summary = f"Standardized phones in '{col}' to international format: {stats.converted} converted, {stats.unchanged} already clean"
+    if stats.no_country:
+        summary += f", {stats.no_country} without country code left as digits only (use --phone-country)"
+    if stats.failed:
+        examples = ", ".join(f"'{v}'" for v in list(dict.fromkeys(stats.failed))[:5])
+        summary += f", {len(stats.failed)} invalid kept unchanged (e.g. {examples})"
+    return out, summary + "."
+
+
+# --------------------------------------------------------------------------- #
+# Addresses
+# --------------------------------------------------------------------------- #
+
+ADDRESS_FIELDS: tuple[str, ...] = ("Street", "City", "State", "Postal Code", "Country")
+
+_COUNTRIES = {
+    "usa", "us", "u.s.", "u.s.a.", "united states", "united states of america", "uk", "u.k.",
+    "united kingdom", "england", "scotland", "wales", "ireland", "spain", "españa", "espana",
+    "mexico", "méxico", "canada", "germany", "deutschland", "france", "italy", "italia",
+    "portugal", "netherlands", "belgium", "switzerland", "austria", "australia", "new zealand",
+    "argentina", "colombia", "chile", "peru", "perú", "brazil", "brasil", "india", "uruguay",
+    "venezuela", "ecuador", "puerto rico", "dominican republic", "república dominicana",
+}
+_UNIT_RE = re.compile(
+    r"^(?:(?:apt\.?|apartment|suite|ste\.?|unit|floor|fl\.?|piso|puerta|planta|bajo|esc\.?|escalera|"
+    r"bloque|portal|dcha\.?|izda\.?|#)\s*\S*|\d+\s*[ºª°])",
+    re.IGNORECASE,
+)
+_POSTAL_PATTERNS = (
+    re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b", re.IGNORECASE),  # UK
+    re.compile(r"\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b", re.IGNORECASE),  # Canada
+    re.compile(r"\b\d{5}(?:-\d{4})?\b"),  # US / ES / MX / DE / FR / IT
+    re.compile(r"\b\d{4}-\d{3}\b"),  # PT
+    re.compile(r"\b\d{4}\s?[A-Z]{2}\b"),  # NL
+    re.compile(r"\b\d{4}\b"),  # AU / AT / BE / CH / AR
+)
+_STATE_RE = re.compile(r"^[A-Z]{2,3}$")
+
+
+def parse_address(value: str) -> dict[str, str] | None:
+    """Split a comma-separated address. Returns ``None`` if it has no commas."""
+    parts = [p.strip() for p in value.replace("\n", ",").split(",") if p.strip()]
+    if len(parts) < 2:
+        return None
+    result = dict.fromkeys(ADDRESS_FIELDS, "")
+
+    if len(parts) >= 3 and parts[-1].casefold().rstrip(".") in {c.rstrip(".") for c in _COUNTRIES}:
+        result["Country"] = parts.pop()
+
+    street = [parts.pop(0)]
+    while parts and _UNIT_RE.match(parts[0]):
+        street.append(parts.pop(0))
+    result["Street"] = ", ".join(street)
+
+    # Postal code: search from the end, where it usually lives.
+    for i in range(len(parts) - 1, -1, -1):
+        for pattern in _POSTAL_PATTERNS:
+            if m := pattern.search(parts[i]):
+                result["Postal Code"] = m[0].upper()
+                rest = (parts[i][: m.start()] + " " + parts[i][m.end():]).strip(" -")
+                parts[i] = " ".join(rest.split())
+                break
+        if result["Postal Code"]:
+            break
+    parts = [p for p in parts if p]
+
+    if parts and len(parts) >= 2:
+        result["City"] = parts[0]
+        result["State"] = ", ".join(parts[1:])
+    elif parts:
+        # "Springfield IL" or "Madrid": a trailing 2-3 letter code is a state.
+        words = parts[0].split(" ")
+        if len(words) > 1 and _STATE_RE.match(words[-1]):
+            result["City"], result["State"] = " ".join(words[:-1]), words[-1]
+        elif _STATE_RE.match(parts[0]) and result["Postal Code"]:
+            result["State"] = parts[0]
+        else:
+            result["City"] = parts[0]
+    return result
+
+
+def split_address(df: pd.DataFrame, column: str) -> tuple[pd.DataFrame, str]:
+    """Add Street / City / State / Postal Code / Country after ``column`` (kept)."""
+    col = resolve_column(df, column)
+    parsed = df[col].map(lambda v: parse_address(v) if v else None)
+    names = {f: _free_name(df, f) for f in ADDRESS_FIELDS}
+
+    out = df.copy()
+    pos = out.columns.get_loc(col) + 1
+    for offset, f in enumerate(ADDRESS_FIELDS):
+        values = [p[f] if p else "" for p in parsed]
+        if f == "Street":  # unsplittable addresses stay whole in Street
+            values = [p["Street"] if p else v for p, v in zip(parsed, df[col])]
+        out.insert(pos + offset, names[f], values)
+
+    filled = int(df[col].ne("").sum())
+    unsplit = int(sum(1 for p, v in zip(parsed, df[col]) if v and p is None))
+    summary = f"Split '{col}' into {', '.join(names.values())} for {filled - unsplit} rows"
+    if unsplit:
+        summary += f" ({unsplit} without commas copied to '{names['Street']}' for manual review)"
+    return out, summary + "."
+
+
+# --------------------------------------------------------------------------- #
+# Currency
+# --------------------------------------------------------------------------- #
+
+_CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP", "¥": "JPY", "₹": "INR", "₽": "RUB", "₩": "KRW",
+                     "us$": "USD", "u$s": "USD", "c$": "CAD", "a$": "AUD", "r$": "BRL", "mx$": "MXN", "$": "$"}
+_CURRENCY_CODES = {"usd", "eur", "gbp", "mxn", "cad", "aud", "jpy", "chf", "cop", "ars", "clp",
+                   "pen", "brl", "inr", "cny", "sek", "nok", "dkk", "pln", "uyu"}
+_CURRENCY_TOKEN_RE = re.compile(
+    r"(us\$|u\$s|c\$|a\$|r\$|mx\$|[€£¥₹₽₩$]|\b(?:" + "|".join(_CURRENCY_CODES) + r")\b)", re.IGNORECASE
+)
+_AMOUNT_RE = re.compile(r"^[+-]?\d[\d.,' ]*$|^[+-]?[.,]\d+$")
+
+
+@dataclass
+class CurrencyStats:
+    converted: int = 0
+    ambiguous: int = 0
+    failed: list[str] = field(default_factory=list)
+
+
+def _split_currency(value: str) -> tuple[str, str, bool] | None:
+    """Return ``(number_text, currency, negative)`` or ``None``."""
+    text = value.strip().replace(" ", " ")
+    negative = False
+    if text.startswith("(") and text.endswith(")"):
+        negative, text = True, text[1:-1].strip()
+    currency = ""
+    for m in _CURRENCY_TOKEN_RE.finditer(text):
+        token = m[0].lower()
+        currency = _CURRENCY_SYMBOLS.get(token, token.upper())
+    text = _CURRENCY_TOKEN_RE.sub("", text).strip()
+    if text.startswith("-") or text.endswith("-"):
+        negative, text = True, text.strip("-").strip()
+    text = text.replace(" ", "").replace("'", "")
+    if not text or not _AMOUNT_RE.match(text):
+        return None
+    return text, currency, negative
+
+
+def _decimal_style(number: str) -> str | None:
+    """'dot', 'comma' or None (ambiguous) for a number string."""
+    if "." in number and "," in number:
+        return "dot" if number.rfind(".") > number.rfind(",") else "comma"
+    for sep, style in ((",", "comma"), (".", "dot")):
+        if sep in number:
+            groups = number.split(sep)
+            if len(groups) > 2:  # 1.234.567 -> sep is thousands
+                return "comma" if sep == "." else "dot"
+            if len(groups[1]) != 3:  # 12,5 / 12.50 -> sep is decimal
+                return style
+            return None  # 1,234 or 1.234
+    return "dot"  # integer: any style works
+
+
+def _to_number(number: str, style: str) -> float:
+    if style == "comma":
+        number = number.replace(".", "").replace(",", ".")
+    else:
+        number = number.replace(",", "")
+    return float(number)
+
+
+def fix_currency(df: pd.DataFrame, column: str, decimal: str = "auto") -> tuple[pd.DataFrame, str]:
+    """Turn ``"€ 1.234,50"`` / ``"$1,234.50"`` into ``1234.50`` plus a currency column.
+
+    With ``decimal="auto"`` each value's own separators decide (``1.234,50``,
+    ``12,5``). A single separator followed by exactly three digits (``1,234``
+    / ``1.234``) is read as a thousands separator, since amounts with three
+    decimals are rare. ``decimal="dot"|"comma"`` forces the reading instead.
+    """
+    col = resolve_column(df, column)
+    stats = CurrencyStats()
+    parsed = [(_split_currency(v) if v else None) for v in df[col]]
+
+    numbers: list[str] = []
+    currencies: list[str] = []
+    for raw, p in zip(df[col], parsed):
+        if not raw:
+            numbers.append(raw)
+            currencies.append("")
+            continue
+        if p is None:
+            stats.failed.append(raw)
+            numbers.append(raw)
+            currencies.append("")
+            continue
+        number, currency, negative = p
+        if decimal in ("dot", "comma"):
+            style = decimal
+        else:
+            style = _decimal_style(number)
+            if style is None:  # 1,234 / 1.234 -> thousands separator
+                stats.ambiguous += 1
+                style = "comma" if "." in number else "dot"
+        try:
+            amount = _to_number(number, style)
+        except ValueError:
+            stats.failed.append(raw)
+            numbers.append(raw)
+            currencies.append("")
+            continue
+        numbers.append(f"{-amount if negative else amount:.2f}")
+        currencies.append(currency)
+        stats.converted += 1
+
+    out = df.copy()
+    out[col] = numbers
+    detected = sorted({c for c in currencies if c})
+    summary = f"Standardized amounts in '{col}' to plain numbers (2 decimals): {stats.converted} converted"
+    if detected:
+        cur_col = _free_name(df, f"{col} Currency")
+        out.insert(out.columns.get_loc(col) + 1, cur_col, currencies)
+        summary += f", currency moved to '{cur_col}' ({', '.join(detected)})"
+    if stats.ambiguous:
+        summary += f", {stats.ambiguous} ambiguous like '1,234' read as thousands (use --decimal to override)"
+    if stats.failed:
+        examples = ", ".join(f"'{v}'" for v in list(dict.fromkeys(stats.failed))[:5])
+        summary += f", {len(stats.failed)} not numeric kept unchanged (e.g. {examples})"
+    return out, summary + "."
