@@ -7,8 +7,6 @@
 [![pandas](https://img.shields.io/badge/pandas-2.x-150458?logo=pandas&logoColor=white)](https://pandas.pydata.org/)
 [![openpyxl](https://img.shields.io/badge/openpyxl-3.1-1D6F42)](https://openpyxl.readthedocs.io/)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/YOUR_BMC_USERNAME)
-[![PayPal](https://img.shields.io/badge/PayPal-donate-00457C?logo=paypal&logoColor=white)](https://paypal.me/YOUR_PAYPAL_ME)
 
 Drop raw spreadsheets into a folder, run one command, and get back a formatted `.xlsx`, an Excel-friendly `.csv`, and a Markdown report of every change. The original files are **never modified**.
 
@@ -204,11 +202,6 @@ Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## Support
 
-If this tool saved you a few hours of spreadsheet pain, you can support its development:
-
-<a href="https://www.buymeacoffee.com/YOUR_BMC_USERNAME"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
-<a href="https://paypal.me/YOUR_PAYPAL_ME"><img src="https://img.shields.io/badge/PayPal-donate-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate with PayPal"></a>
-
-Starring the repo also helps others find it ⭐
+If this tool saved you a few hours of spreadsheet pain, starring the repo helps others find it ⭐
 
 **About:** I built this tool for my own data-cleaning work and use it every day on my Fiverr data-cleaning orders. If you'd rather have someone clean your data for you, you can find me there.
