@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- CSV formula injection: cells and headers in `.csv` output that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so Excel does not run them as formulas. Plain signed numbers and phone numbers (`-12.50`, `+34 600 111 222`) are not changed. `write_csv` and `export_dataset` take `guard_formulas=False` to disable this.
+
+### Changed
+
+- `fix_dates` defaults to month-first (`dayfirst=False`), matching the CLI's `--date-order mdy` default.
+- `python-dateutil` is declared as a dependency (it was imported but only installed through pandas).
+
+### Fixed
+
+- Output names are unique even when the fallback name collides with another file (`_output_stem` adds a numeric suffix).
+
 ## [1.0.0] - 2026-11-28
 
 First public release.

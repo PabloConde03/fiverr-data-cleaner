@@ -158,19 +158,49 @@ def write_xlsx(df: pd.DataFrame, path: Path, sheet_name: str = "Cleaned Data",
     wb.save(path)
 
 
-def write_csv(df: pd.DataFrame, path: Path) -> None:
-    """UTF-8 with BOM so Excel on Windows shows accents and ñ correctly."""
-    df.to_csv(path, index=False, encoding="utf-8-sig", lineterminator="\r\n")
+# A cell that starts with one of these can be run as a formula by Excel when the
+# .csv is opened (CSV injection). Quoting the field does NOT prevent it.
+_FORMULA_START_RE = re.compile(r"^[=+\-@\t\r]")
+# Signed plain numbers such as "-12.50" or "+34 600 111 222" contain no letters
+# and therefore no function calls, so they are left untouched.
+_PLAIN_NUMBER_RE = re.compile(r"^[+-]\d[\d\s.,()/-]*$")
+
+
+def neutralise_formula(text: str) -> str:
+    """Prefix a single quote to text that a spreadsheet could execute as a formula."""
+    if not _FORMULA_START_RE.match(text):
+        return text
+    if text[0] in "+-" and _PLAIN_NUMBER_RE.match(text):
+        return text
+    return "'" + text
+
+
+def write_csv(df: pd.DataFrame, path: Path, guard_formulas: bool = True) -> None:
+    """UTF-8 with BOM so Excel on Windows shows accents and ñ correctly.
+
+    With ``guard_formulas`` (default) every cell and header that could be read as
+    a formula is prefixed with ``'``. Excel shows that apostrophe as text; it is
+    the price of not letting client data run code when the file is opened.
+    """
+    out = df.copy()
+    if guard_formulas:
+        out.columns = [neutralise_formula(str(c)) for c in df.columns]
+        for i in range(out.shape[1]):
+            out.iloc[:, i] = out.iloc[:, i].map(
+                lambda v: neutralise_formula(v) if isinstance(v, str) else v
+            )
+    out.to_csv(path, index=False, encoding="utf-8-sig", lineterminator="\r\n")
 
 
 def export_dataset(df: pd.DataFrame, out_dir: Path, stem: str,
-                   money_columns: set[str] | None = None, summary: bool = False) -> list[Path]:
+                   money_columns: set[str] | None = None, summary: bool = False,
+                   guard_formulas: bool = True) -> list[Path]:
     """Write ``<stem>.xlsx`` and ``<stem>.csv``. The CSV is always written; the
     XLSX is skipped (with ValueError) only if the data exceeds Excel's limits."""
     out_dir.mkdir(parents=True, exist_ok=True)
     csv_path = out_dir / f"{stem}.csv"
     xlsx_path = out_dir / f"{stem}.xlsx"
-    write_csv(df, csv_path)
+    write_csv(df, csv_path, guard_formulas=guard_formulas)
     write_xlsx(df, xlsx_path, money_columns=money_columns, summary=summary)
     return [xlsx_path, csv_path]
 

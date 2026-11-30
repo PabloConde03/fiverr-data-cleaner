@@ -234,9 +234,14 @@ def _base_clean_into(df: pd.DataFrame, report: DatasetReport) -> pd.DataFrame:
 
 
 def _output_stem(path: Path, taken: set[str]) -> str:
+    """Output name for one input file, unique within ``taken`` (case-insensitive)."""
     stem = f"{path.stem}_cleaned"
-    if stem.casefold() in taken:
+    if stem.casefold() in taken:  # e.g. data.csv and data.xlsx in the same order
         stem = f"{path.stem}_{path.suffix.lstrip('.').lower()}_cleaned"
+    base, n = stem, 2
+    while stem.casefold() in taken:  # the fallback can collide too
+        stem = f"{base}_{n}"
+        n += 1
     taken.add(stem.casefold())
     return stem
 

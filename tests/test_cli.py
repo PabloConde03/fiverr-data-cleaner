@@ -85,3 +85,18 @@ def test_purge_keeps_report_by_default(workspace: Path) -> None:
 
 def test_order_name_cannot_escape_orders_dir(workspace: Path) -> None:
     assert main.main(["run", "--order", "../outside"]) == 1
+
+
+def test_output_stem_is_unique_case_insensitively() -> None:
+    taken: set[str] = set()
+
+    assert main._output_stem(Path("contacts.csv"), taken) == "contacts_cleaned"
+    assert main._output_stem(Path("contacts.xlsx"), taken) == "contacts_xlsx_cleaned"
+    assert main._output_stem(Path("CONTACTS.csv"), taken) == "CONTACTS_csv_cleaned"
+
+
+def test_output_stem_fallback_collision_gets_numeric_suffix() -> None:
+    taken = {"a_cleaned", "a_xlsx_cleaned"}
+
+    assert main._output_stem(Path("a.xlsx"), taken) == "a_xlsx_cleaned_2"
+    assert "a_xlsx_cleaned_2" in taken
