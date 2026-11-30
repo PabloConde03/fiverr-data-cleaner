@@ -178,7 +178,8 @@ def _apply_transforms(df: pd.DataFrame, args: argparse.Namespace, report: Datase
 
     for column in args.fix_phones or []:
         if not skip("--fix-phones", column):
-            df, summary = transformer.fix_phones(df, column, args.phone_country)
+            df, summary = transformer.fix_phones(df, column, args.phone_country,
+                                                 region=args.phone_region, strict=args.phone_strict)
             record("phones", summary)
 
     for column in args.fix_dates or []:
@@ -266,10 +267,18 @@ def _run_options(args: argparse.Namespace) -> list[str]:
         opts.append("--summary")
     if args.package:
         opts.append(f"--package {args.package}")
+    if args.fix_phones and args.phone_region:
+        opts.append(f"--phone-region {args.phone_region.upper()}")
+    if args.fix_phones and args.phone_strict:
+        opts.append("--phone-strict")
     return opts
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    if args.fix_phones:
+        problem = transformer.phone_options_error(args.phone_country, args.phone_region, args.phone_strict)
+        if problem:
+            raise CliError(problem)
     order_dir = resolve_order(args.order)
     raw_dir, out_dir = order_dir / RAW, order_dir / CLEANED
     if not raw_dir.is_dir():
@@ -456,6 +465,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--split-address", metavar="COLUMN",
                        help="split a full address into Street / City / State / Postal Code / Country")
     p_run.add_argument("--fix-phones", metavar="COLUMN", nargs="+", help="standardize phones to international format (+34600111222)")
+    p_run.add_argument("--phone-region", metavar="ISO",
+                       help="country of the numbers as ISO 3166 code, e.g. ES or US (used with --phone-strict)")
+    p_run.add_argument("--phone-strict", action="store_true",
+                       help="validate each number for its country with python-phonenumbers; invalid numbers are kept unchanged")
     p_run.add_argument("--phone-country", metavar="CODE",
                        help="country calling code for numbers without one, e.g. 1 (US) or 34 (Spain)")
     p_run.add_argument("--fix-currency", metavar="COLUMN", nargs="+",

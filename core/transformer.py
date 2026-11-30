@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import pandas as pd
-from dateutil import parser as date_parser  # installed with pandas
+import phonenumbers
+from dateutil import parser as date_parser
 
 from core.cleaner import resolve_column
 
@@ -457,13 +458,54 @@ class PhoneStats:
     converted: int = 0
     unchanged: int = 0
     no_country: int = 0
+    region_mismatch: int = 0
     failed: list[str] = field(default_factory=list)
 
 
-def normalize_phone(value: str, country_code: str | None, stats: PhoneStats | None = None) -> str | None:
+def phone_options_error(country_code: str | None, region: str | None, strict: bool) -> str | None:
+    """Return a user-facing message if the phone options contradict each other, else None."""
+    if country_code and not country_code.lstrip("+").isdigit():
+        return f"--phone-country must be a numeric calling code, e.g. 34 (got '{country_code}')."
+    if region is not None and region.upper() not in phonenumbers.SUPPORTED_REGIONS:
+        return f"--phone-region '{region}' is not a supported ISO 3166 code, e.g. ES, US or GB."
+    if country_code and region:
+        cc = int(country_code.lstrip("+"))
+        if region.upper() not in phonenumbers.region_codes_for_country_code(cc):
+            return f"--phone-country {country_code} and --phone-region {region.upper()} disagree."
+    if strict and not (country_code or region):
+        return "--phone-strict needs --phone-country or --phone-region to know which rules to apply."
+    return None
+
+
+def _strict_phone(text: str, ext: str, country_code: str | None, region: str | None,
+                  stats: PhoneStats | None) -> str | None:
+    """Validate with python-phonenumbers. Returns E.164 + extension, or None if invalid."""
+    if region is None and country_code:
+        region = phonenumbers.region_code_for_country_code(int(country_code))
+        if region == "ZZ":
+            return None
+    try:
+        number = phonenumbers.parse(text, region.upper() if region else None)
+    except phonenumbers.NumberParseException:
+        return None
+    if not phonenumbers.is_valid_number(number):
+        return None
+    expected = int(country_code) if country_code else (
+        phonenumbers.country_code_for_region(region.upper()) if region else None)
+    if expected and number.country_code != expected and stats is not None:
+        stats.region_mismatch += 1  # written with another country's prefix: kept, but counted
+    return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164) + ext
+
+
+def normalize_phone(value: str, country_code: str | None, stats: PhoneStats | None = None, *,
+                    region: str | None = None, strict: bool = False) -> str | None:
     """Return the phone in E.164 (``+34600111222``), or digits only when no
     country code is known. Extensions are kept as ``" ext. 123"``.
-    Returns ``None`` when the value does not look like a phone number."""
+    Returns ``None`` when the value does not look like a phone number.
+
+    With ``strict`` the number is parsed and validated by python-phonenumbers
+    for ``region`` (or the region of ``country_code``); invalid numbers return None.
+    """
     text = value.strip()
     ext = ""
     if m := _EXT_RE.search(text):
@@ -471,6 +513,8 @@ def normalize_phone(value: str, country_code: str | None, stats: PhoneStats | No
         text = text[: m.start()]
     if not text or not _PHONE_CHARS_RE.match(text):
         return None
+    if strict:
+        return _strict_phone(text, ext, country_code, region, stats)
 
     has_plus = text.lstrip().startswith("+")
     digits = re.sub(r"\D", "", text)
@@ -499,8 +543,13 @@ def normalize_phone(value: str, country_code: str | None, stats: PhoneStats | No
     return f"+{result}{ext}"
 
 
-def fix_phones(df: pd.DataFrame, column: str, country_code: str | None = None) -> tuple[pd.DataFrame, str]:
-    """Standardize phones to E.164. Values that are not phones are kept as-is."""
+def fix_phones(df: pd.DataFrame, column: str, country_code: str | None = None, *,
+               region: str | None = None, strict: bool = False) -> tuple[pd.DataFrame, str]:
+    """Standardize phones to E.164. Values that are not phones are kept as-is.
+
+    Default (legacy) rules are digit-based. ``strict=True`` validates each number
+    with python-phonenumbers for ``region`` / ``country_code``; invalid numbers stay as they were.
+    """
     col = resolve_column(df, column)
     cc = country_code.lstrip("+") if country_code else None
     stats = PhoneStats()
@@ -508,7 +557,7 @@ def fix_phones(df: pd.DataFrame, column: str, country_code: str | None = None) -
     def convert(value: str) -> str:
         if not value:
             return value
-        result = normalize_phone(value, cc, stats)
+        result = normalize_phone(value, cc, stats, region=region, strict=strict)
         if result is None:
             stats.failed.append(value)
             return value
@@ -521,8 +570,12 @@ def fix_phones(df: pd.DataFrame, column: str, country_code: str | None = None) -
     out = df.copy()
     out[col] = df[col].map(convert)
     summary = f"Standardized phones in '{col}' to international format: {stats.converted} converted, {stats.unchanged} already clean"
+    if strict:
+        summary = summary.replace("to international format", "validated with python-phonenumbers", 1)
     if stats.no_country:
         summary += f", {stats.no_country} without country code left as digits only (use --phone-country)"
+    if stats.region_mismatch:
+        summary += f", {stats.region_mismatch} with a foreign country code kept"
     if stats.failed:
         examples = ", ".join(f"'{v}'" for v in list(dict.fromkeys(stats.failed))[:5])
         summary += f", {len(stats.failed)} invalid kept unchanged (e.g. {examples})"

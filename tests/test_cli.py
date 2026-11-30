@@ -87,6 +87,29 @@ def test_order_name_cannot_escape_orders_dir(workspace: Path) -> None:
     assert main.main(["run", "--order", "../outside"]) == 1
 
 
+def test_phone_strict_run_records_options_in_report(workspace: Path) -> None:
+    order = _new_order(workspace, EXAMPLES / "contacts_export_a.csv")
+
+    code = main.main(["run", "--order", "demo", "--fix-phones", "Phone", "--phone-region", "es", "--phone-strict"])
+
+    assert code == 0
+    report = (order / main.REPORT).read_text(encoding="utf-8")
+    assert "--phone-region ES" in report and "--phone-strict" in report
+
+
+def test_phone_strict_needs_country_or_region(workspace: Path) -> None:
+    _new_order(workspace, EXAMPLES / "contacts_export_a.csv")
+
+    assert main.main(["run", "--order", "demo", "--fix-phones", "Phone", "--phone-strict"]) == 1
+
+
+def test_phone_country_and_region_must_agree(workspace: Path) -> None:
+    _new_order(workspace, EXAMPLES / "contacts_export_a.csv")
+
+    assert main.main(["run", "--order", "demo", "--fix-phones", "Phone",
+                      "--phone-country", "34", "--phone-region", "US"]) == 1
+
+
 def test_output_stem_is_unique_case_insensitively() -> None:
     taken: set[str] = set()
 

@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `--phone-region ISO` (for example `ES` or `US`) and `--phone-strict` for `--fix-phones`. Strict mode validates each number with `python-phonenumbers` for its country; invalid numbers are kept unchanged and counted in the report. Without `--phone-strict` the existing digit-based rules are unchanged.
+- `python-phonenumbers` is a new dependency.
+
 ### Security
 
 - CSV formula injection: cells and headers in `.csv` output that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so Excel does not run them as formulas. Plain signed numbers and phone numbers (`-12.50`, `+34 600 111 222`) are not changed. `write_csv` and `export_dataset` take `guard_formulas=False` to disable this.
