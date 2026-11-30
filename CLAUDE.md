@@ -27,7 +27,7 @@ CLI en Python que limpia ficheros Excel/CSV de clientes, uno por pedido. Pipelin
 ## Tests y lint
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest          # 80 tests en verde a fecha de esta guía
+.\.venv\Scripts\python.exe -m pytest          # 91 tests en verde a fecha de esta guía
 .\.venv\Scripts\python.exe -m ruff check .    # reglas en pyproject.toml: E,F,W,I,UP,B; line-length 120
 ```
 
@@ -40,6 +40,7 @@ CLI en Python que limpia ficheros Excel/CSV de clientes, uno por pedido. Pipelin
 - **CSV formula injection mitigada**: `exporter.write_csv` antepone `'` a celdas y cabeceras que empiezan por `=`, `+`, `-`, `@`, tab o CR, salvo números con signo y teléfonos (`-12.50`, `+34 600 111 222`). Se desactiva con `guard_formulas=False` (no hay flag de CLI). Excel muestra la comilla como texto; es el precio aceptado.
 - `python-dateutil` está declarado en `pyproject.toml` y `requirements.txt`.
 - Teléfonos: `--phone-strict` valida con `python-phonenumbers` según `--phone-region`/`--phone-country`. Sin el flag, se usan las reglas por dígitos de siempre, para que las entregas anteriores no cambien.
+- Emails: `--email-strict` valida con `email-validator` (`check_deliverability=False`, sin DNS) y exige TLD de 2+ caracteres. Sin el flag, se usa el regex de siempre.
 - `fix_dates` usa `dayfirst=False` por defecto, igual que `--date-order mdy`.
 - `_output_stem` garantiza nombres únicos sin distinguir mayúsculas.
 

@@ -185,6 +185,7 @@ This adds a *Summary* sheet with live Excel formulas: filled and empty counts fo
 | `--date-order {mdy,dmy}` | How to read ambiguous dates such as `03/04/2024` (default `mdy`, US style). The report counts how many dates were ambiguous. |
 | `--clean-emails COL [COL…]` | Lower-case and trim emails, strip `mailto:`, and validate them. |
 | `--invalid-emails {flag,drop}` | `flag` (default) adds a `<COL> Status` column. `drop` removes rows with an invalid email, and rows with an empty email are kept. |
+| `--email-strict` | Validate emails with `email-validator` (syntax, special-use domains such as `.test` and `.local`, TLD of 2+ characters; no DNS lookups) instead of the default regex. Use with `--clean-emails`. Outputs can differ from runs without it. |
 
 Processing order: base cleaning → merge → emails → case → name case → name split → addresses → phones → dates → currency → exact duplicates → key duplicates. Duplicates are removed **after** normalization, so `Jane@Example.com ` and `jane@example.com` count as the same address.
 

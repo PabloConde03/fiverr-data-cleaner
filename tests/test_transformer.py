@@ -99,6 +99,37 @@ def test_clean_emails_flag_and_drop() -> None:
 
 
 @pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("jane@example.com", True),
+        ("first.last+tag@sub.domain.co.uk", True),
+        ("user@xn--mnchen-3ya.de", True),
+        ("user@münchen.de", True),
+        ("user@x.test", False),
+        ("user@mail.local", False),
+        ("user@x.c", False),
+        ("user@localhost", False),
+        ("a..b@x.com", False),
+        ("not-an-email", False),
+    ],
+)
+def test_is_valid_email_strict(address: str, expected: bool) -> None:
+    assert t.is_valid_email_strict(address) is expected
+
+
+def test_clean_emails_strict_keeps_regex_default() -> None:
+    df = pd.DataFrame({"Email": ["user@x.test", "user@x.c", "user@münchen.de"]})
+
+    default, _, _ = t.clean_emails(df, "Email", "flag")
+    assert default["Email Status"].tolist() == ["valid", "invalid", "invalid"]
+
+    strict, summary, _ = t.clean_emails(df, "Email", "flag", strict=True)
+    assert strict["Email Status"].tolist() == ["invalid", "invalid", "valid"]
+    assert strict["Email"].tolist() == ["user@x.test", "user@x.c", "user@münchen.de"]
+    assert "2 invalid" in summary
+
+
+@pytest.mark.parametrize(
     ("raw", "mode", "expected"),
     [
         ("ACME LLC usa", "title", "Acme LLC USA"),

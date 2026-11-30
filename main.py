@@ -154,7 +154,8 @@ def _apply_transforms(df: pd.DataFrame, args: argparse.Namespace, report: Datase
 
     for column in args.clean_emails or []:
         if not skip("--clean-emails", column):
-            df, summary, dropped = transformer.clean_emails(df, column, args.invalid_emails)
+            df, summary, dropped = transformer.clean_emails(
+                df, column, args.invalid_emails, strict=args.email_strict)
             report.invalid_emails_removed += dropped
             record("emails", summary)
 
@@ -263,6 +264,8 @@ def _run_options(args: argparse.Namespace) -> list[str]:
         opts.append(f"--decimal {args.decimal}")
     if args.clean_emails:
         opts.append(f"--invalid-emails {args.invalid_emails}")
+    if args.clean_emails and args.email_strict:
+        opts.append("--email-strict")
     if args.summary:
         opts.append("--summary")
     if args.package:
@@ -482,6 +485,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--clean-emails", metavar="COLUMN", nargs="+", help="normalize and validate these email columns")
     p_run.add_argument("--invalid-emails", choices=("flag", "drop"), default="flag",
                        help="flag invalid emails in a status column (default) or drop those rows")
+    p_run.add_argument("--email-strict", action="store_true",
+                       help="validate emails with python-email-validator (syntax, special-use domains, "
+                            "TLD of 2+ characters; no DNS) instead of the default regex; requires --clean-emails")
     p_run.set_defaults(func=cmd_run)
 
     p_purge = sub.add_parser("purge", help="securely delete an order's client data files")

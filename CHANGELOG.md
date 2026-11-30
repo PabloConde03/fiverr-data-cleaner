@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `--phone-region ISO` (for example `ES` or `US`) and `--phone-strict` for `--fix-phones`. Strict mode validates each number with `python-phonenumbers` for its country; invalid numbers are kept unchanged and counted in the report. Without `--phone-strict` the existing digit-based rules are unchanged.
 - `python-phonenumbers` is a new dependency.
+- `--email-strict` for `--clean-emails`. Validates each address with `email-validator` (no DNS lookups): it rejects special-use domains such as `.test` and `.local` and requires a TLD of two or more characters, and it accepts internationalized domains. Without the flag the existing regex is unchanged, so previous outputs do not change.
+- `email-validator` is a new dependency (it brings `dnspython` and `idna`).
 
 ### Security
 

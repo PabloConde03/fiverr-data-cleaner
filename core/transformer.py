@@ -13,6 +13,8 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import phonenumbers
 from dateutil import parser as date_parser
+from email_validator import EmailNotValidError
+from email_validator import validate_email as _validate_email_strict
 
 from core.cleaner import resolve_column
 
@@ -294,22 +296,42 @@ def is_valid_email(value: str) -> bool:
     return bool(_EMAIL_RE.match(value))
 
 
-def clean_emails(df: pd.DataFrame, column: str, mode: str = "flag") -> tuple[pd.DataFrame, str, int]:
+# Strict mode: python-email-validator checks syntax and special-use domains,
+# without DNS (check_deliverability=False). It accepts one-letter TLDs, so an
+# ASCII or punycode TLD of two or more characters is required on top.
+_STRICT_TLD_RE = re.compile(r"\.(?:[a-z]{2,63}|xn--[a-z0-9-]+)$")
+
+
+def is_valid_email_strict(value: str) -> bool:
+    try:
+        result = _validate_email_strict(value, check_deliverability=False)
+    except EmailNotValidError:
+        return False
+    return bool(_STRICT_TLD_RE.search(result.ascii_domain))
+
+
+def clean_emails(
+    df: pd.DataFrame, column: str, mode: str = "flag", strict: bool = False
+) -> tuple[pd.DataFrame, str, int]:
     """Lower-case and trim emails, then flag or drop invalid ones.
 
     ``mode="flag"`` adds a ``<column> Status`` column (valid / invalid / empty).
     ``mode="drop"`` removes rows with an invalid email; rows with an empty email
     are kept because they may still hold useful data.
 
+    ``strict=True`` decides validity with ``is_valid_email_strict`` instead of the
+    default regex. The stored value is the same normalized text in both modes.
+
     Returns ``(df, summary, rows_dropped)``.
     """
     if mode not in ("flag", "drop"):
         raise ValueError("mode must be 'flag' or 'drop'")
+    check = is_valid_email_strict if strict else is_valid_email
     col = resolve_column(df, column)
     original = df[col]
     cleaned = original.map(normalize_email)
     status = cleaned.map(
-        lambda v: EMAIL_STATUS_EMPTY if not v else (EMAIL_STATUS_VALID if is_valid_email(v) else EMAIL_STATUS_INVALID)
+        lambda v: EMAIL_STATUS_EMPTY if not v else (EMAIL_STATUS_VALID if check(v) else EMAIL_STATUS_INVALID)
     )
     changed = int((cleaned != original).sum())
     invalid = int(status.eq(EMAIL_STATUS_INVALID).sum())
