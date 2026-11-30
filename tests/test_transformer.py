@@ -152,3 +152,31 @@ def test_merge_frames_matches_columns_ignoring_case() -> None:
     assert list(result.df.columns) == ["Email", "Name", "Phone"]
     assert result.df["Email"].tolist() == ["a@x.com", "b@x.com"]
     assert len(result.warnings) == 2
+
+
+def test_merge_frames_fills_missing_columns_and_keeps_first_seen_order() -> None:
+    a = pd.DataFrame({"Email": ["a@x.com"], "Name": ["A"]})
+    b = pd.DataFrame({"Phone": ["600"]})
+    c = pd.DataFrame({"name": ["C"], "Email": ["c@x.com"], "Extra": ["e"]})
+
+    result = t.merge_frames([("a.csv", a), ("b.csv", b), ("c.csv", c)])
+
+    assert list(result.df.columns) == ["Email", "Name", "Phone", "Extra"]
+    assert result.df.to_dict("records") == [
+        {"Email": "a@x.com", "Name": "A", "Phone": "", "Extra": ""},
+        {"Email": "", "Name": "", "Phone": "600", "Extra": ""},
+        {"Email": "c@x.com", "Name": "C", "Phone": "", "Extra": "e"},
+    ]
+    assert result.warnings == [
+        "a.csv has no column(s) Phone, Extra; left empty for its rows.",
+        "b.csv has no column(s) Email, Name, Extra; left empty for its rows.",
+        "c.csv has no column(s) Phone; left empty for its rows.",
+    ]
+
+
+def test_fix_dates_defaults_to_month_first_like_the_cli() -> None:
+    df = pd.DataFrame({"Date": ["03/04/2024"]})
+
+    out, _ = t.fix_dates(df, "Date")
+
+    assert out.loc[0, "Date"] == "2024-03-04"

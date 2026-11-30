@@ -237,7 +237,7 @@ def parse_date(value: str, dayfirst: bool, stats: DateStats | None = None) -> da
     return p1.date()
 
 
-def fix_dates(df: pd.DataFrame, column: str, dayfirst: bool = True) -> tuple[pd.DataFrame, str]:
+def fix_dates(df: pd.DataFrame, column: str, dayfirst: bool = False) -> tuple[pd.DataFrame, str]:
     """Rewrite ``column`` as ISO ``YYYY-MM-DD``. Unparseable values are kept as-is."""
     col = resolve_column(df, column)
     stats = DateStats()
