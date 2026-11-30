@@ -180,3 +180,54 @@ def test_fix_dates_defaults_to_month_first_like_the_cli() -> None:
     out, _ = t.fix_dates(df, "Date")
 
     assert out.loc[0, "Date"] == "2024-03-04"
+
+
+def test_strict_phones_validate_per_region() -> None:
+    df = pd.DataFrame({"Phone": ["600 11 12 22", "0034 600 111 222", "+34 123", "call me", ""]})
+
+    out, summary = t.fix_phones(df, "Phone", region="ES", strict=True)
+
+    assert out["Phone"].tolist() == ["+34600111222", "+34600111222", "+34 123", "call me", ""]
+    assert "validated with python-phonenumbers" in summary
+    assert "2 invalid kept unchanged" in summary
+
+
+def test_strict_phone_keeps_extension_and_uses_country_code() -> None:
+    assert t.normalize_phone("(202) 456-1111 ext 4", "1", region="US", strict=True) == "+12024561111 ext. 4"
+
+
+def test_strict_phone_with_foreign_prefix_is_kept_and_counted() -> None:
+    stats = t.PhoneStats()
+
+    assert t.normalize_phone("+44 20 7946 0958", "34", stats, region="ES", strict=True) == "+442079460958"
+    assert stats.region_mismatch == 1
+
+
+def test_strict_italian_landline_keeps_leading_zero() -> None:
+    assert t.normalize_phone("06 698 33 1", None, region="IT", strict=True) == "+3906698331"
+
+
+def test_strict_phone_without_country_info_is_rejected() -> None:
+    assert t.normalize_phone("600111222", None, strict=True) is None
+
+
+@pytest.mark.parametrize(
+    ("country", "region", "strict", "fragment"),
+    [
+        ("34", "US", False, "disagree"),
+        (None, "XX", False, "not a supported"),
+        (None, None, True, "needs --phone-country"),
+        ("3a", None, False, "numeric"),
+    ],
+)
+def test_phone_options_errors(country: str | None, region: str | None, strict: bool, fragment: str) -> None:
+    message = t.phone_options_error(country, region, strict)
+
+    assert message is not None and fragment in message
+
+
+def test_phone_options_accept_consistent_pairs() -> None:
+    assert t.phone_options_error("1", "US", True) is None
+    assert t.phone_options_error("1", "CA", False) is None  # shared calling code
+    assert t.phone_options_error("34", "ES", True) is None
+    assert t.phone_options_error(None, None, False) is None
